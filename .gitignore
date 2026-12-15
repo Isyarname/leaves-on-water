@@ -1,0 +1,39 @@
+# Файлы сборки и кэш Gradle / Kotlin
+.gradle/
+build/
+.kotlin/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+output-metadata.json
+
+# Локальная конфигурация (пути к SDK/NDK на вашем ПК)
+local.properties
+
+# Файлы IDE (Android Studio / IntelliJ)
+*.iml
+.idea/
+# Если в команде договорились хранить общие настройки проекта, 
+# вместо всей папки .idea/ игнорируют только личные файлы:
+# .idea/workspace.xml
+# .idea/tasks.xml
+# .idea/caches/
+# .idea/deploymentTargetDropDown.xml
+
+# Временные файлы нативной сборки (C/C++)
+.externalNativeBuild/
+.cxx/
+obj/
+
+# Логи, дампы памяти и скриншоты из Studio
+*.log
+*.hprof
+captures/
+.navigation/
+
+# Ключи подписи и секреты (критически важно для безопасности!)
+*.jks
+*.keystore
+# google-services.json (раскомментируйте, если репозиторий публичный)
