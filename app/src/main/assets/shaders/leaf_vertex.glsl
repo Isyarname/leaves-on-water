@@ -12,30 +12,37 @@ layout(location = 3) in vec2 aLeafAlt;   // x = altitude (>0 while falling)
 
 uniform float uGlWidth;
 uniform float uGlHeight;
-uniform float uIsShadow;   // 1 = shadow pass, 0 = leaf pass
+uniform float uIsShadow;    // 1 = shadow pass, 0 = leaf pass
+uniform float uXOffset;     // homescreen scroll 0..1
+uniform float uTexScaleX;   // visible UV width of water (cover mode)
 
 out vec2 vUV;
 out float vAlpha;
 
 const float LEAF_SIZE = 0.55;
-// Approximates perspective foreshortening of the original frustum projection.
 const float FALL_SCALE = 0.5;
 
 void main() {
-    vec2 pos = aLeafPos.xy;
+    vec2 basePos = aLeafPos.xy;
     float s = aLeafPos.z;
     float r = radians(aLeafPos.w);
     float alt = aLeafAlt.x;
 
-    // Original: leaf drawn at z = -altitude under a perspective projection.
-    // Net effect: leaf is displaced outward from center proportional to (x,y)*a.
-    // Shadow stays at (x, y).
-    vec2 offset = (uIsShadow < 0.5) ? (pos * alt * FALL_SCALE) : vec2(0.0);
+    // Parallax matching water.
+    // Water shifts UV by (xOffset - 0.5) * (1 - texScale.x).
+    // Convert to world: shift_UV / texScale.x * glWidth.
+    float leafShift = (1.0 - uTexScaleX) / max(uTexScaleX, 0.001) * uGlWidth;
+    basePos.x -= (uXOffset - 0.5) * leafShift;
+
+    // Perspective-like displacement: leaf in air pushed outward from center.
+    // Computed on the already-shifted position (matches rsMatrixTranslate order
+    // in fall.rs: translate by -xOffset*2 first, then project).
+    vec2 offset = (uIsShadow < 0.5) ? (basePos * alt * FALL_SCALE) : vec2(0.0);
 
     vec2 q = aQuadPos * 2.0 * LEAF_SIZE * s;
     float c = cos(r), sn = sin(r);
     vec2 qr = vec2(c * q.x - sn * q.y, sn * q.x + c * q.y);
-    vec2 worldPos = pos + offset + qr;
+    vec2 worldPos = basePos + offset + qr;
 
     vec2 su = vec2((worldPos.x + uGlWidth  * 0.5) / uGlWidth,
                    (worldPos.y + uGlHeight * 0.5) / uGlHeight);

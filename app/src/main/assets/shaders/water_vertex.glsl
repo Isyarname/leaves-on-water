@@ -1,25 +1,9 @@
-// Portions of this file are derived from the AOSP "Fall" live wallpaper:
-//   packages/wallpapers/Basic/src/com/android/wallpaper/fall/FallRS.java
-//   (embedded vertex shader "PvWater", addDrop())
-//
-// Copyright (C) 2009 The Android Open Source Project
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//      http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
-//
-// Modified for OpenGL ES 3.0 by Isyarname, 2026.
-
 #version 300 es
 precision highp float;
+
+// Portions derived from the AOSP "Fall" live wallpaper (FallRS.java PvWater).
+// Copyright (C) 2009 The Android Open Source Project, Apache License 2.0.
+// Modified for OpenGL ES 3.0 by Isyarname, 2026.
 
 layout(location = 0) in vec2 aPosition;
 
@@ -34,32 +18,39 @@ uniform vec4 uDrop08;
 uniform vec4 uDrop09;
 uniform vec4 uDrop10;
 
-uniform vec2 uMeshSize;   // (wResolution, hResolution) — число КЛЕТОК
-uniform vec2 uTexScale;   // cover-масштаб для UV
+uniform vec2 uMeshSize;   // number of CELLS
+uniform vec2 uTexScale;   // cover scale for UV
+uniform float uXOffset;   // homescreen scroll 0..1
 
 out vec2 vTexCoords;
 
 vec2 addDrop(vec4 d, vec2 pos) {
-    vec2 delta = d.xy - pos;               // в клетках меша
+    vec2 delta = d.xy - pos;
     float dist = length(delta);
     if (dist < d.w) {
         float amp = d.z * dist / (d.w * d.w) * sin(d.w - dist);
-        return delta * amp;                 // в клетках меша
+        return delta * amp;
     }
     return vec2(0.0);
 }
 
 void main() {
-    // screenUV ∈ [0,1] по обеим осям — меш теперь ровно на экране
     vec2 screenUV = (aPosition + 1.0) * 0.5;
 
-    // UV текстуры с cover-масштабом
+    // Cover-mode UV (centered)
     vTexCoords = (screenUV - 0.5) * uTexScale + 0.5;
 
-    // Позиция капли в клетках меша — та же система, что в addDrop()
-    vec2 dropPos = screenUV * uMeshSize;
+    // Water parallax: show left edge at xOffset=0, right edge at xOffset=1.
+    // Visible UV width is uTexScale.x, so shift per xOffset is (1 - uTexScale.x).
+    vTexCoords.x += (uXOffset - 0.5) * (1.0 - uTexScale.x);
 
-    // Суммарное смещение в клетках
+    // World-space speed per xOffset in screens: (1 - texScale.x)/texScale.x.
+    // At texScale.x = 0.5 (original pond) this is exactly 1, matching fall.rs.
+    float dropSpeed = (1.0 - uTexScale.x) / max(uTexScale.x, 0.001);
+
+    // Ripple coordinates in world space; leaves scroll at the same speed.
+    vec2 dropPos = (screenUV + vec2(uXOffset * dropSpeed, 0.0)) * uMeshSize;
+
     vec2 disp = addDrop(uDrop01, dropPos)
               + addDrop(uDrop02, dropPos)
               + addDrop(uDrop03, dropPos)
@@ -71,8 +62,6 @@ void main() {
               + addDrop(uDrop09, dropPos)
               + addDrop(uDrop10, dropPos);
 
-    // Клетки → UV по каждой оси. Т.к. клетки квадратные в пикселях,
-    // смещение в пикселях получается одинаковым по X и Y — волна круглая.
     vTexCoords += disp / uMeshSize;
 
     gl_Position = vec4(aPosition, 0.0, 1.0);

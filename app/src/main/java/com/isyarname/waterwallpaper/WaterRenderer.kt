@@ -48,6 +48,7 @@ class WaterRenderer(private val context: Context) {
     private var uMeshSizeLoc = 0
     private var uTexScaleLoc = 0
     private var uTextureLoc = 0
+    private var uXOffsetLoc = 0
     private var uDropLocs = IntArray(10)
 
     // ---- leaves
@@ -65,6 +66,12 @@ class WaterRenderer(private val context: Context) {
     private var leafUKeyWhiteLoc = 0
     private var leafUTintLoc = 0
     private var leafUIsShadowLoc = 0
+    private var leafUXOffsetLoc = 0
+    private var leafUTexScaleXLoc = 0
+
+    private var xOffset = 0f
+    private var currentTexScaleX = 1f
+    private var currentDropSpeed = 0f
 
     // ---- drops
     private data class Drop(
@@ -111,6 +118,7 @@ class WaterRenderer(private val context: Context) {
         uMeshSizeLoc = GLES30.glGetUniformLocation(program, "uMeshSize")
         uTexScaleLoc = GLES30.glGetUniformLocation(program, "uTexScale")
         uTextureLoc = GLES30.glGetUniformLocation(program, "uTexture")
+        uXOffsetLoc = GLES30.glGetUniformLocation(program, "uXOffset")
         for (i in 0 until 10) {
             uDropLocs[i] = GLES30.glGetUniformLocation(
                 program, "uDrop${String.format("%02d", i + 1)}"
@@ -126,6 +134,8 @@ class WaterRenderer(private val context: Context) {
         leafUKeyWhiteLoc = GLES30.glGetUniformLocation(leafProgram, "uKeyWhite")
         leafUTintLoc = GLES30.glGetUniformLocation(leafProgram, "uTint")
         leafUIsShadowLoc = GLES30.glGetUniformLocation(leafProgram, "uIsShadow")
+        leafUXOffsetLoc = GLES30.glGetUniformLocation(leafProgram, "uXOffset")
+        leafUTexScaleXLoc = GLES30.glGetUniformLocation(leafProgram, "uTexScaleX")
 
         val opts = BitmapFactory.Options().apply { inScaled = false }
         val probe = BitmapFactory.decodeResource(context.resources, R.drawable.pond, opts)
@@ -161,6 +171,10 @@ class WaterRenderer(private val context: Context) {
         }
         createMesh(width, height)
         initLeaves()
+    }
+
+    fun setXOffset(offset: Float) {
+        xOffset = offset
     }
 
     // ---------------------------------------------------------------- draw
@@ -201,8 +215,13 @@ class WaterRenderer(private val context: Context) {
             uvScaleX = 1f
             uvScaleY = texAspect / scrAspect
         }
+
+        currentTexScaleX = uvScaleX
+        currentDropSpeed = if (uvScaleX > 0.001f) (1f - uvScaleX) / uvScaleX else 0f
+
         GLES30.glUniform2f(uMeshSizeLoc, (meshWidth - 1).toFloat(), (meshHeight - 1).toFloat())
         GLES30.glUniform2f(uTexScaleLoc, uvScaleX, uvScaleY)
+        GLES30.glUniform1f(uXOffsetLoc, xOffset)
 
         for (i in 0 until 10) {
             val d = drops[i]
@@ -237,6 +256,8 @@ class WaterRenderer(private val context: Context) {
         GLES30.glUniform1f(leafUKeyWhiteLoc, leafKeyWhite)
         GLES30.glUniform1f(leafUGlWidthLoc, glWidth)
         GLES30.glUniform1f(leafUGlHeightLoc, glHeight)
+        GLES30.glUniform1f(leafUXOffsetLoc, xOffset)
+        GLES30.glUniform1f(leafUTexScaleXLoc, currentTexScaleX)
 
         GLES30.glEnableVertexAttribArray(0)
         GLES30.glEnableVertexAttribArray(1)
@@ -259,12 +280,12 @@ class WaterRenderer(private val context: Context) {
         GLES30.glVertexAttribDivisor(2, 1)
         GLES30.glVertexAttribDivisor(3, 1)
 
-        // Shadow pass — stays at (x, y), no fall offset
+        // Shadow pass (stays at base position, black, alpha 0.15)
         GLES30.glUniform1f(leafUIsShadowLoc, 1f)
         GLES30.glUniform4f(leafUTintLoc, 0f, 0f, 0f, 0.15f)
         GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, LEAVES_COUNT)
 
-        // Leaf pass — offset outward proportional to (x, y) * altitude
+        // Leaf pass
         GLES30.glUniform1f(leafUIsShadowLoc, 0f)
         GLES30.glUniform4f(leafUTintLoc, 1f, 1f, 1f, 1f)
         GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, LEAVES_COUNT)
@@ -283,8 +304,6 @@ class WaterRenderer(private val context: Context) {
     // ---------------------------------------------------------------- leaves
 
     private fun initLeaves() {
-        // Original spawns wider than the visible area: x in [-glWidth, glWidth],
-        // y in [-glHeight/2, glHeight/2]. Half of x-range is off-screen by design.
         for (leaf in leaves) {
             val sprite = rnd.nextInt(LEAVES_TEXTURES_COUNT)
             leaf.x = randRange(-glWidth, glWidth)
@@ -401,7 +420,12 @@ class WaterRenderer(private val context: Context) {
     }
 
     private fun genLeafDrop(leaf: Leaf, amp: Float) {
-        val nx = (leaf.x + glWidth * 0.5f) / glWidth
+        // Leaf is displayed at:
+        //   screenUV = (leaf.x + glWidth/2)/glWidth + 0.5*dropSpeed - xOffset*dropSpeed
+        // Water shader computes dropPos = (screenUV + xOffset*dropSpeed) * cells,
+        // so the stored drop coordinate must be:
+        //   meshX = ((leaf.x + glWidth/2)/glWidth + 0.5*dropSpeed) * cells
+        val nx = (leaf.x + glWidth * 0.5f) / glWidth + 0.5f * currentDropSpeed
         val ny = (leaf.y + glHeight * 0.5f) / glHeight
         val cellsX = (meshWidth - 1).toFloat()
         val cellsY = (meshHeight - 1).toFloat()
@@ -412,7 +436,8 @@ class WaterRenderer(private val context: Context) {
         if (screenWidth == 0 || screenHeight == 0) return
         val cellsX = (meshWidth - 1).toFloat()
         val cellsY = (meshHeight - 1).toFloat()
-        val nx = x / screenWidth
+        // Water shader: dropPos = (screenUV + xOffset*dropSpeed) * cells
+        val nx = x / screenWidth + xOffset * currentDropSpeed
         val ny = 1f - y / screenHeight
         dropMeshBottomUp(nx * cellsX, ny * cellsY, 2.0f)
     }

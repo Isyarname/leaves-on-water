@@ -101,6 +101,15 @@ class WaterWallpaperService : WallpaperService() {
             super.onTouchEvent(event)
         }
 
+        override fun onOffsetsChanged(
+            xOffset: Float, yOffset: Float,
+            xOffsetStep: Float, yOffsetStep: Float,
+            xPixelOffset: Int, yPixelOffset: Int
+        ) {
+            super.onOffsetsChanged(xOffset, yOffset, xOffsetStep, yOffsetStep, xPixelOffset, yPixelOffset)
+            renderer?.setXOffset(xOffset)
+        }
+
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             super.onSurfaceDestroyed(holder)
             choreographer.removeFrameCallback(this)
